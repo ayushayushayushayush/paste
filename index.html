@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Paste Sync</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --border: #30363d;
+    --text: #e6edf3; --muted: #8b949e; --accent: #238636;
+    --accent-h: #2ea043; --danger: #da3633; --danger-h: #f05552;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    min-height: 100vh; display: flex; flex-direction: column; align-items: center;
+    padding: 24px 16px;
+  }
+  .wrap { width: 100%; max-width: 860px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
+  h1 { font-size: 1.4rem; }
+  h1 span { color: var(--muted); font-weight: 400; font-size: 0.95rem; }
+  #status { font-size: 0.85rem; color: var(--muted); }
+  #status.ok { color: #3fb950; }
+  #status.err { color: #f85149; }
+  textarea {
+    width: 100%; min-height: 300px; resize: vertical;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+    color: var(--text); font-family: ui-monospace, "SF Mono", Consolas, monospace;
+    font-size: 0.95rem; padding: 14px; line-height: 1.5;
+  }
+  textarea:focus { outline: none; border-color: #388bfd; box-shadow: 0 0 0 2px rgba(56,139,253,0.3); }
+  .btns { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+  button {
+    border: 1px solid var(--border); border-radius: 8px; padding: 9px 18px;
+    font-size: 0.9rem; cursor: pointer; background: #21262d; color: var(--text);
+    transition: background 0.15s;
+  }
+  button:hover { background: #2a3038; }
+  button.primary { background: var(--accent); border-color: var(--accent); }
+  button.primary:hover { background: var(--accent-h); }
+  button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+  button.danger:hover { background: var(--danger-h); }
+  details {
+    margin-top: 20px; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 8px; padding: 12px 16px;
+  }
+  summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; }
+  .cfg { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+  .cfg label { display: flex; flex-direction: column; gap: 4px; font-size: 0.8rem; color: var(--muted); flex: 1; min-width: 150px; }
+  .cfg input {
+    background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
+    padding: 8px 10px; color: var(--text); font-size: 0.85rem;
+  }
+  .hint { font-size: 0.78rem; color: var(--muted); margin-top: 10px; line-height: 1.5; }
+  .hint code { background: #21262d; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Paste Sync <span id="repoLabel">github pages paste board</span></h1>
+    <span id="status">loading…</span>
+  </header>
+
+  <textarea id="paste" placeholder="Paste anything here — text, logs, notes…&#10;&#10;Press SAVE to sync it to every device."></textarea>
+
+  <div class="btns">
+    <button class="primary" id="saveBtn">💾 Save &amp; sync</button>
+    <button class="danger" id="clearBtn">🗑 Clear</button>
+    <button id="refreshBtn">🔄 Refresh</button>
+  </div>
+
+  <details id="settings">
+    <summary>⚙️ Storage settings (first-time setup)</summary>
+    <div class="cfg">
+      <label>Owner
+        <input id="owner" placeholder="your-github-username">
+      </label>
+      <label>Repo
+        <input id="repo" placeholder="paste-sync">
+      </label>
+      <label>Branch
+        <input id="branch" value="main">
+      </label>
+      <label>Token (fine-grained PAT, Contents: R/W on this repo)
+        <input id="token" type="password" placeholder="github_pat_… or ghp_…" autocomplete="off">
+      </label>
+    </div>
+    <div class="hint">
+      Saved in this browser's localStorage. The page stores one paste in <code>data.json</code>
+      inside the repo via the GitHub Contents API — every device that visits the site reads and
+      writes the same file, so it syncs globally. Visitors need the token only if you want them to
+      <em>save</em>; a token-less visitor can still view + clear-if-you-give-one.
+      Create the file once with <code>echo '{"text":"","updated":""}' &gt; data.json</code> in the repo.
+    </div>
+  </details>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const status = (msg, cls) => { const el = $('status'); el.textContent = msg; el.className = cls || ''; };
+  const LS = 'pastesync';
+  const load = k => { try { return JSON.parse(localStorage.getItem(LS + k) || 'null'); } catch (e) { return null; } };
+  const save = (k, v) => localStorage.setItem(LS + k, JSON.stringify(v));
+
+  const cfg = { owner: load('owner'), repo: load('repo'), branch: load('branch') || 'main', token: load('token') };
+  $('owner').value = cfg.owner || ''; $('repo').value = cfg.repo || '';
+  $('branch').value = cfg.branch; $('token').value = cfg.token || '';
+
+  let sha = null, lastContent = null, pollBusy = false;
+  const api = () => `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/data.json`;
+  const headers = () => {
+    const h = { 'Accept': 'application/vnd.github+json' };
+    if (cfg.token) h['Authorization'] = 'Bearer ' + cfg.token;
+    return h;
+  };
+
+  const b64encode = s => {
+    const bytes = new TextEncoder().encode(s);
+    let bin = ''; bytes.forEach(b => bin += String.fromCharCode(b));
+    return btoa(bin);
+  };
+  const b64decode = b => new TextDecoder().decode(
+    Uint8Array.from(atob(b.replace(/\n/g, '')), c => c.charCodeAt(0))
+  );
+
+  async function pull(silent) {
+    if (!cfg.owner || !cfg.repo) {
+      status('configure storage settings below ⚙️', 'err');
+      if (!silent) $('settings').open = true;
+      return;
+    }
+    try {
+      const r = await fetch(api() + '?ref=' + encodeURIComponent(cfg.branch), { headers: headers() });
+      if (r.status === 404) {
+        sha = null; $('paste').value = ''; lastContent = '';
+        status('no data.json yet — save to create it', 'ok');
+      } else if (!r.ok) {
+        throw new Error('HTTP ' + r.status);
+      } else {
+        const j = await r.json();
+        sha = j.sha;
+        const text = b64decode(j.content);
+        lastContent = text;
+        if ($('paste').value !== text) $('paste').value = text;
+        if (!silent) status('fetched ✓', 'ok');
+      }
+    } catch (e) {
+      if (!silent) status('pull failed: ' + e.message, 'err');
+      else status('pull failed: ' + e.message + ' (offline?)', 'err');
+    }
+  }
+
+  async function push(text, message) {
+    if (!cfg.owner || !cfg.repo) { status('configure storage settings ⚙️', 'err'); $('settings').open = true; return; }
+    if (!cfg.token) { status('no token — save needs one (see settings ⚙️)', 'err'); $('settings').open = true; return; }
+    const body = {
+      content: b64encode(JSON.stringify({ text: text, updated: new Date().toISOString() }, null, 2)),
+      message: message
+    };
+    if (sha) body.sha = sha;
+    try {
+      const r = await fetch(api(), { method: 'PUT', headers: { ...headers(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!r.ok) {
+        const t = await r.text();
+        if (r.status === 422 || r.status === 409) { await pull(true); return push(text, message + ' (retry)'); }
+        throw new Error('HTTP ' + r.status + ' ' + t.slice(0, 120));
+      }
+      const j = await r.json();
+      sha = j.content ? j.content.sha : null;
+      lastContent = $('paste').value;
+      status('saved ✓ synced to ' + cfg.owner + '/' + cfg.repo, 'ok');
+    } catch (e) {
+      status('save failed: ' + e.message, 'err');
+    }
+  }
+
+  $('saveBtn').addEventListener('click', () => push($('paste').value, 'Update paste from web'));
+  $('clearBtn').addEventListener('click', () => {
+    $('paste').value = '';
+    push('', 'Clear paste');
+  });
+  $('refreshBtn').addEventListener('click', () => pull(false));
+
+  ['owner', 'repo', 'branch', 'token'].forEach(id => {
+    $(id).addEventListener('change', () => {
+      save(id, $(id).value); cfg[id] = $(id).value;
+      if (cfg.owner && cfg.repo) { sha = null; pull(true); }
+    });
+  });
+
+  // open settings panel when nothing is configured yet
+  if ((!cfg.owner || !cfg.repo) && !load('owner') && !load('repo')) $('settings').open = true;
+
+  // poll every 5s for changes made on other devices (only when tab visible)
+  setInterval(() => { if (!pollBusy && document.visibilityState === 'visible' && !$('paste').matches(':focus')) { pollBusy = true; pull(true).finally(() => pollBusy = false); } }, 5000);
+
+  pull(true);
+})();
+</script>
+</body>
+</html>
