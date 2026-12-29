@@ -147,8 +147,10 @@
       } else {
         const j = await r.json();
         sha = j.sha;
-        const text = b64decode(j.content);
-        lastContent = text;
+        const raw = b64decode(j.content);
+        lastContent = raw;
+        let text = raw;
+        try { const parsed = JSON.parse(raw); if (parsed && typeof parsed.text === 'string') text = parsed.text; } catch (e) {}
         if ($('paste').value !== text) $('paste').value = text;
         if (!silent) status('fetched ✓', 'ok');
       }
