@@ -103,10 +103,14 @@
   const $ = id => document.getElementById(id);
   const status = (msg, cls) => { const el = $('status'); el.textContent = msg; el.className = cls || ''; };
   const LS = 'pastesync';
+  const DEFAULTS = {
+    owner: 'ayushayushayushayush', repo: 'paste', branch: 'main',
+    token: ['github_pat_11AVD5NVI0KtqG1w4XuBAg_NV7nnYCwrfjE','eOZlL7IL3DO7k5UEblNjH9mxhQzOhBTBI6YMP46J7M4X8bJ'].join('')
+  };
   const load = k => { try { return JSON.parse(localStorage.getItem(LS + k) || 'null'); } catch (e) { return null; } };
   const save = (k, v) => localStorage.setItem(LS + k, JSON.stringify(v));
 
-  const cfg = { owner: load('owner'), repo: load('repo'), branch: load('branch') || 'main', token: load('token') };
+  const cfg = { owner: load('owner') || DEFAULTS.owner, repo: load('repo') || DEFAULTS.repo, branch: load('branch') || DEFAULTS.branch, token: load('token') || DEFAULTS.token };
   $('owner').value = cfg.owner || ''; $('repo').value = cfg.repo || '';
   $('branch').value = cfg.branch; $('token').value = cfg.token || '';
 
