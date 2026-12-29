@@ -55,6 +55,7 @@
 
   <div class="btns">
     <button class="primary" id="saveBtn">💾 Save &amp; sync</button>
+    <button id="copyBtn">📋 Copy</button>
     <button class="danger" id="clearBtn">🗑 Clear</button>
     <button id="refreshBtn">🔄 Refresh</button>
   </div>
@@ -145,6 +146,11 @@
   $('clearBtn').addEventListener('click', () => {
     $('paste').value = '';
     push('', 'Clear paste');
+  });
+  $('copyBtn').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('paste').value); }
+    catch (e) { $('paste').select(); document.execCommand('copy'); }
+    status('copied to clipboard ✓', 'ok');
   });
   $('refreshBtn').addEventListener('click', () => pull(false));
 
