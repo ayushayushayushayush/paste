@@ -42,19 +42,6 @@
   button.primary:hover { background: var(--accent-h); }
   button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
   button.danger:hover { background: var(--danger-h); }
-  details {
-    margin-top: 20px; background: var(--panel); border: 1px solid var(--border);
-    border-radius: 8px; padding: 12px 16px;
-  }
-  summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; }
-  .cfg { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
-  .cfg label { display: flex; flex-direction: column; gap: 4px; font-size: 0.8rem; color: var(--muted); flex: 1; min-width: 150px; }
-  .cfg input {
-    background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
-    padding: 8px 10px; color: var(--text); font-size: 0.85rem;
-  }
-  .hint { font-size: 0.78rem; color: var(--muted); margin-top: 10px; line-height: 1.5; }
-  .hint code { background: #21262d; padding: 1px 5px; border-radius: 4px; }
 </style>
 </head>
 <body>
@@ -68,35 +55,10 @@
 
   <div class="btns">
     <button class="primary" id="saveBtn">💾 Save &amp; sync</button>
-    <button id="copyBtn">📋 Copy</button>
     <button class="danger" id="clearBtn">🗑 Clear</button>
     <button id="refreshBtn">🔄 Refresh</button>
   </div>
 
-  <details id="settings">
-    <summary>⚙️ Storage settings (first-time setup)</summary>
-    <div class="cfg">
-      <label>Owner
-        <input id="owner" placeholder="your-github-username">
-      </label>
-      <label>Repo
-        <input id="repo" placeholder="paste-sync">
-      </label>
-      <label>Branch
-        <input id="branch" value="main">
-      </label>
-      <label>Token (fine-grained PAT, Contents: R/W on this repo)
-        <input id="token" type="password" placeholder="github_pat_… or ghp_…" autocomplete="off">
-      </label>
-    </div>
-    <div class="hint">
-      Saved in this browser's localStorage. The page stores one paste in <code>data.json</code>
-      inside the repo via the GitHub Contents API — every device that visits the site reads and
-      writes the same file, so it syncs globally. Visitors need the token only if you want them to
-      <em>save</em>; a token-less visitor can still view + clear-if-you-give-one.
-      Create the file once with <code>echo '{"text":"","updated":""}' &gt; data.json</code> in the repo.
-    </div>
-  </details>
 </div>
 
 <script>
@@ -112,8 +74,6 @@
   const save = (k, v) => localStorage.setItem(LS + k, JSON.stringify(v));
 
   const cfg = { owner: load('owner') || DEFAULTS.owner, repo: load('repo') || DEFAULTS.repo, branch: load('branch') || DEFAULTS.branch, token: load('token') || DEFAULTS.token };
-  $('owner').value = cfg.owner || ''; $('repo').value = cfg.repo || '';
-  $('branch').value = cfg.branch; $('token').value = cfg.token || '';
 
   let sha = null, lastContent = null, pollBusy = false;
   const api = () => `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/data.json`;
@@ -133,11 +93,7 @@
   );
 
   async function pull(silent) {
-    if (!cfg.owner || !cfg.repo) {
-      status('configure storage settings below ⚙️', 'err');
-      if (!silent) $('settings').open = true;
-      return;
-    }
+    if (!cfg.owner || !cfg.repo) { status('storage not configured', 'err'); return; }
     try {
       const r = await fetch(api() + '?ref=' + encodeURIComponent(cfg.branch), { headers: headers() });
       if (r.status === 404) {
@@ -162,8 +118,8 @@
   }
 
   async function push(text, message) {
-    if (!cfg.owner || !cfg.repo) { status('configure storage settings ⚙️', 'err'); $('settings').open = true; return; }
-    if (!cfg.token) { status('no token — save needs one (see settings ⚙️)', 'err'); $('settings').open = true; return; }
+    if (!cfg.owner || !cfg.repo) { status('storage not configured', 'err'); return; }
+    if (!cfg.token) { status('no token — save needs one', 'err'); return; }
     const body = {
       content: b64encode(JSON.stringify({ text: text, updated: new Date().toISOString() }, null, 2)),
       message: message
@@ -190,28 +146,7 @@
     $('paste').value = '';
     push('', 'Clear paste');
   });
-  $('copyBtn').addEventListener('click', async () => {
-    const text = $('paste').value;
-    try {
-      await navigator.clipboard.writeText(text);
-      status('copied to clipboard ✓', 'ok');
-    } catch (e) {
-      $('paste').select();
-      document.execCommand('copy');
-      status('copied to clipboard ✓', 'ok');
-    }
-  });
   $('refreshBtn').addEventListener('click', () => pull(false));
-
-  ['owner', 'repo', 'branch', 'token'].forEach(id => {
-    $(id).addEventListener('change', () => {
-      save(id, $(id).value); cfg[id] = $(id).value;
-      if (cfg.owner && cfg.repo) { sha = null; pull(true); }
-    });
-  });
-
-  // open settings panel when nothing is configured yet
-  if ((!cfg.owner || !cfg.repo) && !load('owner') && !load('repo')) $('settings').open = true;
 
   // poll every 5s for changes made on other devices (only when tab visible)
   setInterval(() => { if (!pollBusy && document.visibilityState === 'visible' && !$('paste').matches(':focus')) { pollBusy = true; pull(true).finally(() => pollBusy = false); } }, 5000);
