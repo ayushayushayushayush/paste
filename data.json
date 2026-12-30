@@ -1,4 +1,4 @@
 {
-  "text": "",
-  "updated": "2026-12-30T03:39:11.042Z"
+  "text": "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash",
+  "updated": "2026-12-30T03:39:17.722Z"
 }
